@@ -121,6 +121,34 @@ function Dashboard() {
     );
   };
 
+  // Reorder transactions
+  const reorderTransactions = (
+    section: SectionKey,
+    activeId: string,
+    overId: string
+  ) => {
+    updateTransactions(section, (transactions) => {
+      const oldIndex = transactions.findIndex(
+        (transaction) => transaction.id === activeId
+      );
+
+      const newIndex = transactions.findIndex(
+        (transaction) => transaction.id === overId
+      );
+
+      if (oldIndex === -1 || newIndex === -1) {
+        return transactions;
+      }
+
+      const reordered = [...transactions];
+      const [movedTransaction] = reordered.splice(oldIndex, 1);
+
+      reordered.splice(newIndex, 0, movedTransaction);
+
+      return reordered;
+    });
+  };
+
   return (
     <main className="min-h-screen bg-cream px-4 py-8 sm:px-8 sm:py-12">
 
@@ -195,6 +223,9 @@ function Dashboard() {
             onUpdate={(id, amount, note) =>
               editTransaction('personalExpenses', id, amount, note)
             }
+            onReorder={(activeId, overId) =>
+              reorderTransactions('personalExpenses', activeId, overId)
+            }
           />
 
           <MoneySection
@@ -210,6 +241,9 @@ function Dashboard() {
             }
             onUpdate={(id, amount, note) =>
               editTransaction('maramMoney', id, amount, note)
+            }
+            onReorder={(activeId, overId) =>
+              reorderTransactions('maramMoney', activeId, overId)
             }
           />
 

@@ -1,5 +1,22 @@
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  closestCenter,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
 import type { Transaction } from '../types/expense';
 
 interface MoneySectionProps {
@@ -10,6 +27,64 @@ interface MoneySectionProps {
   onAdd: (amount: number, note: string) => void;
   onDelete: (id: string) => void;
   onUpdate: (id: string, amount: number, note: string) => void;
+  onReorder: (activeId: string, overId: string) => void;
+}
+
+interface SortableTransactionProps {
+  id: string;
+  disabled: boolean;
+  children: ReactNode;
+}
+
+function SortableTransaction({
+  id,
+  disabled,
+  children,
+}: SortableTransactionProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id,
+    disabled,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`flex items-center gap-2 border-b border-[#F0EAE3] py-4 ${
+        isDragging ? 'relative z-10 rounded-lg bg-[#F8F5F0] shadow-md' : ''
+      }`}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        {...attributes}
+        {...listeners}
+        disabled={disabled}
+        aria-label="Drag to reorder transaction"
+        title="Drag to reorder"
+        className="shrink-0 cursor-grab touch-none select-none text-xl text-[#B6A797] transition hover:text-gold active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+      >
+        ⠿
+      </button>
+
+      <div className="min-w-0 flex-1">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function MoneySection({
@@ -20,12 +95,14 @@ function MoneySection({
   onAdd,
   onDelete,
   onUpdate,
+  onReorder,
 }: MoneySectionProps) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState('');
   const [editNote, setEditNote] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   const isPersonal = variant === 'personal';
 
@@ -34,12 +111,41 @@ function MoneySection({
     0
   );
 
+  const visibleTransactions = showAll
+    ? transactions
+    : transactions.slice(0, 5);
+
+  const hiddenCount = transactions.length - 5;
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 6,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+
+    if (over && active.id !== over.id) {
+      onReorder(String(active.id), String(over.id));
+    }
+  };
+
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     const numericAmount = Number(amount);
 
-    if (amount.trim() === '' || !Number.isFinite(numericAmount) || numericAmount === 0) {
+    if (
+      amount.trim() === '' ||
+      !Number.isFinite(numericAmount) ||
+      numericAmount === 0
+    ) {
       return;
     }
 
@@ -156,93 +262,129 @@ function MoneySection({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#F0EAE3]">
-            {transactions.map((transaction) => (
-              <div
-                key={transaction.id}
-                className="py-4"
+          <>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={visibleTransactions.map((transaction) => transaction.id)}
+                strategy={verticalListSortingStrategy}
               >
-                {editingId === transaction.id ? (
-                  <div className="flex flex-col gap-2">
-                    <input
-                      type="number"
-                      step="any"
-                      value={editAmount}
-                      onChange={(e) => setEditAmount(e.target.value)}
-                      className="rounded-lg border border-[#E7DCCE] px-3 py-2 text-sm outline-none focus:border-gold"
-                    />
+                <div>
+                  {visibleTransactions.map((transaction) => (
+                    <SortableTransaction
+                      key={transaction.id}
+                      id={transaction.id}
+                      disabled={editingId === transaction.id}
+                    >
+                      {editingId === transaction.id ? (
+                        <div className="flex flex-col gap-2">
+                          <input
+                            type="number"
+                            step="any"
+                            value={editAmount}
+                            onChange={(e) => setEditAmount(e.target.value)}
+                            className="w-full rounded-lg border border-[#E7DCCE] px-3 py-2 text-sm outline-none focus:border-gold"
+                          />
 
-                    <input
-                      type="text"
-                      value={editNote}
-                      onChange={(e) => setEditNote(e.target.value)}
-                      placeholder="Note (optional)"
-                      className="rounded-lg border border-[#E7DCCE] px-3 py-2 text-sm outline-none focus:border-gold"
-                    />
+                          <input
+                            type="text"
+                            value={editNote}
+                            onChange={(e) => setEditNote(e.target.value)}
+                            placeholder="Note (optional)"
+                            className="w-full rounded-lg border border-[#E7DCCE] px-3 py-2 text-sm outline-none focus:border-gold"
+                          />
 
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => saveEdit(transaction.id)}
-                        className="rounded-lg bg-brown px-4 py-2 text-xs text-white"
-                      >
-                        Save
-                      </button>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(transaction.id)}
+                              className="rounded-lg bg-brown px-4 py-2 text-xs text-white"
+                            >
+                              Save
+                            </button>
 
-                      <button
-                        onClick={() => setEditingId(null)}
-                        className="rounded-lg bg-beige px-4 py-2 text-xs text-brown"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="rounded-lg bg-beige px-4 py-2 text-xs text-brown"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-medium text-brown-dark">
+                              {transaction.note || 'No note'}
+                            </p>
+
+                            <p className="mt-1 text-xs text-muted">
+                              Transaction
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span
+                              className={`text-sm font-semibold ${
+                                transaction.amount < 0
+                                  ? 'text-red-600'
+                                  : 'text-brown'
+                              }`}
+                            >
+                              {transaction.amount > 0 ? '+' : ''}
+                              {formatMoney(transaction.amount)}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => startEditing(transaction)}
+                              title="Edit transaction"
+                              className="text-muted transition hover:text-gold"
+                            >
+                              ✎
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => onDelete(transaction.id)}
+                              title="Delete transaction"
+                              className="text-muted transition hover:text-red-600"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </SortableTransaction>
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
+
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAll((previous) => !previous)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#F8F5F0] px-4 py-3 text-sm font-semibold text-brown transition hover:bg-beige"
+              >
+                {showAll ? (
+                  <>
+                    Show Less
+                    <span aria-hidden="true">↑</span>
+                  </>
                 ) : (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="break-words text-sm font-medium text-brown-dark">
-                        {transaction.note || 'No note'}
-                      </p>
-
-                      <p className="mt-1 text-xs text-muted">
-                        Transaction
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      <span
-                        className={`text-sm font-semibold ${
-                          transaction.amount < 0
-                            ? 'text-red-600'
-                            : 'text-brown'
-                        }`}
-                      >
-                        {transaction.amount > 0 ? '+' : ''}
-                        {formatMoney(transaction.amount)}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => startEditing(transaction)}
-                        title="Edit transaction"
-                        className="text-muted transition hover:text-gold"
-                      >
-                        ✎
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onDelete(transaction.id)}
-                        title="Delete transaction"
-                        className="text-muted transition hover:text-red-600"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </div>
+                  <>
+                    Show All ({hiddenCount} more)
+                    <span aria-hidden="true">↓</span>
+                  </>
                 )}
-              </div>
-            ))}
-          </div>
+              </button>
+            )}
+          </>
         )}
       </div>
 
